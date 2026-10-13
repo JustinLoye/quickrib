@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper below."
+title: "quickrib"
+authors:
+  - family-names: Loye
+    given-names: Justin
+repository-code: "https://github.com/justinloye/quickrib"
+preferred-citation:
+  doi: 10.1145/3777912.3809143
+  type: conference-paper
+  title: "When BGP Goes MAD: Multi-Scale Anomaly Detection in Internet Routing"
+  authors:
+    - family-names: Loye
+      given-names: Justin
+    - family-names: Bautista
+      given-names: Esteban
+    - family-names: Fontugne
+      given-names: Romain
+  collection-title: "Proceedings of the 2026 ACM Internet Measurement Conference"
+  conference:
+    name: "ACM Internet Measurement Conference (IMC 2026)"
+  publisher:
+    name: "ACM"
+  start: 855
+  end: 871
+  year: 2026

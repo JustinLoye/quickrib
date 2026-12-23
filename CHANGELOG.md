@@ -1,6 +1,6 @@
 # Changelog
 
-Changes that a user of the library can observe. Newest first.
+All notable changes to this project will be documented in this file.
 
 ## Unreleased
 

@@ -13,6 +13,7 @@ The ``HegemonyObserver`` itself is tested in ``tests/test_hegemony.py``.
 
 import datetime
 import random
+import warnings
 from typing import Any, Literal
 
 import numpy as np
@@ -190,10 +191,34 @@ class TestMadMath:
         assert agg.get_weight(("2", "3")) == 5.0
 
     def test_compute_Z_score_formula(self):
-        past = np.array([[1.0, 1.0], [1.0, 1.0], [1.0, 1.0]])
-        dec = np.array([3.0, 1.0])
-        # var == 0 -> floored to dampening 0.25; (3-1)^2/0.25 = 16 ; (1-1)^2/... = 0
-        assert compute_Z_score(dec, past, 0.25) == pytest.approx([16.0, 0.0])
+        """Equation 8 of the paper, signed: (w - mean) / max(epsilon, sample std)."""
+        past = np.array([
+            [1.0, 2.0, 1.0],
+            [2.0, 4.0, 1.0],
+            [3.0, 6.0, 1.0],
+        ])
+        dec = np.array([4.0, 0.0, 3.0])
+        # column 0: mean 2, sample std 1 (population std would be 0.816) -> (4-2)/1 = 2
+        # column 1: mean 4, sample std 2 -> (0-4)/2 = -2, the sign is kept
+        # column 2: constant history, std 0 -> floored to 0.25 -> (3-1)/0.25 = 8
+        assert compute_Z_score(dec, past, 0.25) == pytest.approx([2.0, -2.0, 8.0])
+
+    def test_compute_Z_score_floors_the_standard_deviation(self):
+        """The dampening is compared with the standard deviation, not the variance."""
+        past = np.array([[0.0], [1.0], [2.0]])  # mean 1, sample std 1, variance 1
+        dec = np.array([3.0])
+        assert compute_Z_score(dec, past, 0.5) == pytest.approx([2.0])  # floor below the std
+        assert compute_Z_score(dec, past, 4.0) == pytest.approx([0.5])  # floor above: 2/4
+
+    def test_compute_Z_score_history_of_one_snapshot_is_finite(self):
+        """A sample standard deviation needs two snapshots: with one it is NaN.
+        The spread is taken as zero instead, so the floor applies."""
+        past = np.array([[1.0, 5.0]])
+        dec = np.array([3.0, 5.0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # numpy warns before it returns NaN
+            scores = compute_Z_score(dec, past, 0.5)
+        assert scores == pytest.approx([4.0, 0.0])
 
     def test_compute_mZ_score_formula(self):
         past = np.array([[0.0], [0.0], [0.0]])
@@ -399,6 +424,38 @@ class TestMadObservers:
         assert set(scores_at_spike).issubset({"1", "2", "3", "4"})
         # nodes 3 and 4 touch the perturbed edge -> highest scores
         assert max(scores_at_spike, key=lambda n: scores_at_spike[n]) in {"3", "4"}
+
+    @pytest.mark.parametrize("observer_class", [MADObserver, MADStaticObserver])
+    def test_z_score_mode_sums_absolute_z_scores(self, observer_class):
+        """Equation 9 on Equation 8. One link of weight w gives two coefficients,
+        w * sqrt(2) and a constant 0. The Z-score does not depend on the scale,
+        so the first is that of w: history 0.1, 0.2, 0.3 has mean 0.2 and sample
+        std 0.1, and the query 0.5 scores 3. The second scores 0 / epsilon = 0."""
+        weights = [0.1, 0.2, 0.3, 0.5]
+        heg = ScriptedHegemony([wgraph({("1", "2"): w}) for w in weights])
+        mad = observer_class(heg, window_size=3, H_stats_dampening=1e-9, mode="Z-score")
+        for i in range(4):
+            mad.dump(_ts(i))
+        assert mad.scores == {_ts(3): pytest.approx(3.0)}
+
+    def test_z_score_mode_madstar_sums_absolute_z_scores(self):
+        """The same hand-worked link, seen from the star of each of its two ASes."""
+        weights = [0.1, 0.2, 0.3, 0.5]
+        heg = ScriptedHegemony([wgraph({("1", "2"): w}) for w in weights])
+        star = MADStarObserver(heg, window_size=3, H_stats_dampening=1e-9, mode="Z-score")
+        for i in range(4):
+            star.dump(_ts(i))
+        assert star.node_to_scores[_ts(3)] == {
+            "1": pytest.approx(3.0),
+            "2": pytest.approx(3.0),
+        }
+
+    def test_z_score_mode_with_a_window_of_one_is_finite(self):
+        heg = ScriptedHegemony([wgraph({("1", "2"): w}) for w in (0.1, 0.3)])
+        mad = MADObserver(heg, window_size=1, H_stats_dampening=0.1, mode="Z-score")
+        for i in range(2):
+            mad.dump(_ts(i))
+        assert np.isfinite(mad.scores[_ts(1)])
 
     def test_from_config(self):
         mad = MADObserver.from_config(ScriptedHegemony([]), MADConfig(window_size=2))

@@ -56,14 +56,61 @@ def aggregated_graph_list(graphs: list[Graph]) -> Graph:
 
 
 def compute_Z_score(dec, past_dec, H_stats_dampening: float):
-    """Per-coefficient squared Z-score of ``dec`` against history ``past_dec``."""
+    """Per-coefficient signed Z-score of ``dec`` against history ``past_dec``.
+
+    ``(dec - mean) / max(std, H_stats_dampening)``, whose absolute value is
+    Equation 8 of the paper. The callers sum the absolute values over the
+    coefficients (Equation 9).
+
+    Parameters
+    ----------
+    dec
+        Coefficients of the query snapshot, one per column of ``past_dec``.
+    past_dec
+        Coefficients of the history, one row per snapshot.
+    H_stats_dampening
+        Floor of the standard deviation (the paper's epsilon).
+
+    Returns
+    -------
+    numpy.ndarray
+        One signed score per coefficient.
+
+    Notes
+    -----
+    The spread is the sample standard deviation (``ddof=1``). It is undefined
+    for a history of a single snapshot: the spread is then taken as zero, so
+    every coefficient is divided by ``H_stats_dampening``.
+    """
+    past_dec = np.asarray(past_dec)
     past_mean = np.mean(past_dec, axis=0)
-    past_var = np.var(past_dec, axis=0)
-    return (dec - past_mean) ** 2 / np.maximum(past_var, H_stats_dampening)
+    if past_dec.shape[0] < 2:
+        past_std = np.zeros_like(past_mean)
+    else:
+        past_std = np.std(past_dec, axis=0, ddof=1)
+    return (dec - past_mean) / np.maximum(past_std, H_stats_dampening)
 
 
 def compute_mZ_score(dec, past_dec, H_stats_dampening: float):
-    """Per-coefficient modified Z-score (median / MAD based, outlier robust)."""
+    """Per-coefficient modified Z-score (median / MAD based, outlier robust).
+
+    ``0.6745 * (dec - median) / max(MD, H_stats_dampening)``, signed, where MD
+    is the median absolute deviation of the history: Equation 10 of the paper.
+
+    Parameters
+    ----------
+    dec
+        Coefficients of the query snapshot, one per column of ``past_dec``.
+    past_dec
+        Coefficients of the history, one row per snapshot.
+    H_stats_dampening
+        Floor of the median absolute deviation (the paper's epsilon).
+
+    Returns
+    -------
+    numpy.ndarray
+        One signed score per coefficient.
+    """
     past_median = np.median(past_dec, axis=0)
     mad = np.median(np.abs(past_dec - past_median), axis=0)
     return 0.6745 * (dec - past_median) / np.maximum(mad, H_stats_dampening)
@@ -126,16 +173,52 @@ class MADConfig(BaseModel):
 
     window_size: int = Field(description="Number of historical snapshots in the window")
     H_stats_dampening: float = Field(
-        default=1e-2, description="Denominator floor for the scoring statistic"
+        default=1e-2,
+        description=(
+            "Floor of the spread a coefficient is divided by (the paper's epsilon): "
+            "the standard deviation of its history in 'Z-score' mode, the median "
+            "absolute deviation in 'mZ-score' mode"
+        ),
     )
     mode: Literal["Z-score", "mZ-score"] = Field(
         default="mZ-score",
-        description="Statistic used to compare a snapshot's coefficients to its history",
+        description=(
+            "Statistic used to compare a snapshot's coefficients to its history: "
+            "'Z-score' (mean and sample standard deviation, Equation 8 of the paper) "
+            "or 'mZ-score' (median and median absolute deviation, Equation 10)"
+        ),
     )
 
 
 class MADObserver(Observer):
-    """Whole-graph MAD (``MADglob``)."""
+    """Whole-graph MAD (``MADglob``).
+
+    Parameters
+    ----------
+    hegemony_observer
+        Source of the link-hegemony graph of each window.
+    window_size
+        Number of historical snapshots a window is compared with.
+    H_stats_dampening
+        Floor of the spread a coefficient is divided by (the paper's epsilon).
+        In ``"Z-score"`` mode it floors the sample standard deviation of the
+        coefficient's history, in ``"mZ-score"`` mode its median absolute
+        deviation.
+    mode
+        ``"Z-score"``: :func:`compute_Z_score`, Equation 8 of the paper.
+        ``"mZ-score"`` (default): :func:`compute_mZ_score`, Equation 10,
+        robust to an outlier in the history.
+    name
+        Name of the observer.
+    drives_hegemony
+        Whether the ``update_*`` hooks are forwarded to ``hegemony_observer``.
+        Pass ``False`` when that observer is attached to the RIB itself.
+
+    Notes
+    -----
+    The score of a window is the sum over the coefficients of the absolute
+    value of the statistic (Equation 9).
+    """
 
     def __init__(
         self,

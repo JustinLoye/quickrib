@@ -36,8 +36,19 @@ whole graph, with no loss of information, and they are organised by scale: the
 root reacts to a reversal between the two halves of the Internet's links, a
 leaf-level coefficient to a swap between two neighbouring links.
 
-Each coefficient is then compared with its own history, by Z-score or, by
-default, by the outlier-robust modified Z-score
+Each coefficient is then compared with its own history, by one of two
+statistics chosen with `mode`. `"Z-score"` is the Z-score (Equation 8 of the
+paper)
+
+\[
+\mathrm{Z}\big(w_k^{(\ell)}\big) =
+\frac{\big|\, w_k^{(\ell)}(t) - \mathrm{mean}\big(w_k^{(\ell)}[t-N, t-1]\big) \big|}
+{\max\big\{\epsilon,\ \sigma\big(w_k^{(\ell)}[t-N, t-1]\big)\big\}}
+\]
+
+where \(\sigma\) is the sample standard deviation (divisor \(N-1\)).
+`"mZ-score"`, the default, is the outlier-robust modified Z-score
+(Equation 10)
 
 \[
 \mathrm{mZ}\big(w_k^{(\ell)}\big) = 0.6745\,
@@ -45,11 +56,24 @@ default, by the outlier-robust modified Z-score
 {\max\big\{\epsilon,\ \mathrm{MD}\big(w_k^{(\ell)}[t-N, t-1]\big)\big\}}
 \]
 
-where MD is the median absolute deviation and \(\epsilon\)
-(`H_stats_dampening`) keeps a coefficient that never varied from producing an
-unbounded score. The anomaly score of the window is the sum over all
-coefficients. Because the median and MD are robust, a single anomalous window
-in the history does not raise the baseline of the windows that follow it.
+where MD is the median absolute deviation. The anomaly score of the window is
+the sum of the statistic over all coefficients (Equation 9). Because the median
+and MD are robust, a single anomalous window in the history does not raise the
+baseline of the windows that follow it in `"mZ-score"` mode; in `"Z-score"`
+mode it raises both the mean and the standard deviation.
+
+In both modes \(\epsilon\) (`H_stats_dampening`) keeps a coefficient that never
+varied from producing an unbounded score. It is a floor on the spread the
+coefficient is divided by, in the unit of the coefficients:
+
+| `mode` | Centre | Spread, floored by \(\epsilon\) |
+| --- | --- | --- |
+| `"Z-score"` | mean | sample standard deviation |
+| `"mZ-score"` | median | median absolute deviation |
+
+A value of \(\epsilon\) tuned for one mode does not carry over to the other.
+With `window_size=1` the sample standard deviation is undefined; it is taken
+as zero, so every coefficient is divided by \(\epsilon\).
 
 ## Variants
 

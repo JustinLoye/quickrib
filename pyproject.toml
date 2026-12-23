@@ -110,7 +110,7 @@ extra-paths = ["typings"]
 # method would only buy protection against a *misspelled* hook name -- not worth
 # the noise. See AGENTS.md.
 missing-type-argument = "error"
-unsound-return-statement = "error"
+unsound-return = "error"
 unsound-yield = "error"
 unsound-assignment = "error"
 
@@ -120,7 +120,7 @@ unsound-assignment = "error"
 include = ["examples/hegemony.py"]
 
 [tool.ty.overrides.rules]
-unsound-return-statement = "ignore"
+unsound-return = "ignore"
 
 # _gdecomp.py is vendored third-party code (a reduced subset of another
 # project); it is checked for real errors but not held to our annotation rules.
@@ -129,7 +129,7 @@ include = ["src/quickrib/observers/_gdecomp.py"]
 
 [tool.ty.overrides.rules]
 missing-type-argument = "ignore"
-unsound-return-statement = "ignore"
+unsound-return = "ignore"
 
 # Pylance/pyright is what the IDE runs, so it is the source of truth. `archive/`
 # is pre-rewrite code kept out of the way; it is not checked.
